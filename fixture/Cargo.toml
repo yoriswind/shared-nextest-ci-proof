@@ -1,0 +1,3 @@
+[workspace]
+members = ["brush", "ui", "desktop", "control"]
+resolver = "2"

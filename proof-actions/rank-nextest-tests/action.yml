@@ -1,0 +1,52 @@
+name: Rank Nextest tests
+description: Prepare advisory priorities for the tests in an already-selected invocation.
+inputs:
+  inventory:
+    description: Nextest JSON list for the exact shard, profile, archive and filter being run.
+    required: true
+  cargo-metadata:
+    description: Cargo metadata JSON for the tested source workspace.
+    required: true
+  changed-files:
+    description: File containing NUL-delimited paths from the tested pull request merge diff.
+    required: true
+  evidence:
+    description: Optional JSON array of checked links from changed paths to exact test identities.
+    default: ''
+outputs:
+  plan:
+    description: Advisory JSON plan, or empty when the inputs were unavailable.
+    value: ${{ steps.rank.outputs.plan }}
+  tool-config:
+    description: Priority-only Nextest tool config path, or empty for normal order.
+    value: ${{ steps.rank.outputs.tool-config }}
+runs:
+  using: composite
+  steps:
+    - id: rank
+      shell: bash
+      env:
+        INVENTORY: ${{ inputs.inventory }}
+        CARGO_METADATA: ${{ inputs.cargo-metadata }}
+        CHANGED_FILES: ${{ inputs.changed-files }}
+        EVIDENCE: ${{ inputs.evidence }}
+      run: |
+        set -euo pipefail
+        if ! output=$(mktemp -d "$RUNNER_TEMP/rank-nextest.XXXXXXXX"); then
+          printf '::notice::Test ranking output unavailable; using ordinary Nextest order\n'
+          exit 0
+        fi
+        args=(--inventory "$INVENTORY" --cargo-metadata "$CARGO_METADATA" --changed-files "$CHANGED_FILES" --output-dir "$output")
+        if [[ -n "$EVIDENCE" ]]; then
+          args+=(--evidence "$EVIDENCE")
+        fi
+        if ! python3 "$GITHUB_ACTION_PATH/rank_nextest_tests.py" "${args[@]}"; then
+          printf '::notice::Test ranking unavailable; using ordinary Nextest order\n'
+          exit 0
+        fi
+        if [[ -f "$output/plan.json" ]]; then
+          printf 'plan=%s\n' "$output/plan.json" >> "$GITHUB_OUTPUT"
+        fi
+        if [[ -f "$output/priority.toml" ]]; then
+          printf 'tool-config=%s\n' "$output/priority.toml" >> "$GITHUB_OUTPUT"
+        fi

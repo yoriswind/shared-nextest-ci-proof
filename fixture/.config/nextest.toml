@@ -1,0 +1,14 @@
+[test-groups.fixed-input]
+max-threads = 1
+
+[profile.default]
+fail-fast = false
+
+[[profile.default.overrides]]
+filter = 'package(ui) & test(=tests::m_fixed_input_safety)'
+priority = 100
+test-group = 'fixed-input'
+
+[profile.ci]
+inherits = "default"
+test-threads = 1

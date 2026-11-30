@@ -1,0 +1,47 @@
+name: Shared Nextest ranking proof
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: ${{ matrix.caller }} inventory and shadow comparison
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        caller: [photo-style, vector-style]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Nextest
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/nextest.tar.gz"
+          mkdir -p "$RUNNER_TEMP/fixture-bin"
+          curl --retry 2 --proto '=https' --proto-redir '=https' -fsSL \
+            https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.150/cargo-nextest-0.9.150-x86_64-unknown-linux-gnu.tar.gz \
+            -o "$archive"
+          echo "b0959bc64232974224cf9fb22c915845398c0e8668fa7831eb5b43fb1eef781f  $archive" | sha256sum -c
+          tar -xzf "$archive" -C "$RUNNER_TEMP/fixture-bin" cargo-nextest
+          echo "$RUNNER_TEMP/fixture-bin" >> "$GITHUB_PATH"
+      - name: Compare exact archives and report advisory omissions
+        env:
+          CALLER: ${{ matrix.caller }}
+        shell: bash
+        run: |
+          rustc --version
+          cargo nextest --version
+          python3 proof.py "$CALLER" "$RUNNER_TEMP/proof-result"
+      - name: Preserve proof logs and identity records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proof-${{ matrix.caller }}
+          path: ${{ runner.temp }}/proof-result/
+          if-no-files-found: error
+          retention-days: 7
