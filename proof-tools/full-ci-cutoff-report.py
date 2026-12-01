@@ -6,15 +6,30 @@ from decimal import Decimal
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 
 
 THRESHOLDS = tuple(map(Decimal, ('0.0', '0.1', '0.2', '0.5', '0.8', '0.85', '0.9', '0.95')))
 IDENTITY = ('platform', 'shard', 'job', 'binary_id', 'test_name')
 TERMINAL = {'pass', 'fail', 'ignored', 'filtered'}
+NEXTEST_COMPLETION = re.compile(
+    r'^\s*(PASS|FAIL|TIMEOUT|ABORT|LEAK|SEGFAULT)\s+\[\s*(\d+(?:\.\d+)?)s\]\s+'
+    r'\(\d+/\d+\)\s+(\S+)\s+(.+?)\s*$'
+)
+
+
+def nextest_outcomes(log):
+    """Read counted completion lines. The later failure summary repeats some identities."""
+    for line in log.splitlines():
+        match = NEXTEST_COMPLETION.fullmatch(line)
+        if match:
+            status, seconds, binary, test = match.groups()
+            yield dict(binary_id=binary, test_name=test,
+                       result='pass' if status == 'PASS' else 'fail', elapsed_seconds=float(seconds))
 
 
 def merge_full_observations(evidence):
-    """Join the two full arms and retain any differences before running a threshold sweep."""
+    """Join one full run's advisory plan and observed outcomes by exact test identity."""
     rows = []
     gaps = []
     scopes = set()
@@ -23,11 +38,9 @@ def merge_full_observations(evidence):
         if scope in scopes:
             raise ValueError(f'duplicate invocation scope: {scope!r}')
         scopes.add(scope)
-        ordinary, ranked = invocation['ordinary'], invocation['ranked']
-        if ordinary['binding'] != ranked['binding'] or ordinary['binding'] != invocation['binding']:
-            raise ValueError(f'ordinary/ranked archive, source or configuration mismatch: {scope!r}')
-        if ordinary['exit_code'] != ranked['exit_code']:
-            gaps.append({'scope': scope, 'problem': 'different invocation exits'})
+        run = invocation['run']
+        if run['binding'] != invocation['binding']:
+            raise ValueError(f'archive, source or configuration mismatch: {scope!r}')
         plan = {(case['binary_id'], case['test_name']): case for case in invocation['plan']}
         if len(plan) != len(invocation['plan']):
             raise ValueError(f'duplicate listed test identity: {scope!r}')
@@ -35,27 +48,27 @@ def merge_full_observations(evidence):
                  for case in invocation.get('fixed_tests', [])}
         if fixed.keys() - plan.keys() or any(not reason for reason in fixed.values()):
             raise ValueError(f'fixed test lacks an exact inventory match or reason: {scope!r}')
-        results = []
-        for arm in (ordinary, ranked):
-            statuses = {(row['binary_id'], row['test_name']): row['result'] for row in arm['outcomes']}
-            if len(statuses) != len(arm['outcomes']):
-                raise ValueError(f'duplicate result identity: {scope!r}')
-            unexpected = set(statuses) - plan.keys()
-            if unexpected:
-                gaps.append({'scope': scope, 'problem': 'outcomes outside the exact inventory',
-                             'identities': sorted(unexpected)})
-            results.append(statuses)
+        outcomes = run['outcomes'] if 'outcomes' in run else list(nextest_outcomes(run['nextest_log']))
+        results = {(row['binary_id'], row['test_name']): row for row in outcomes}
+        if len(results) != len(outcomes):
+            raise ValueError(f'duplicate result identity: {scope!r}')
+        unexpected = results.keys() - plan.keys()
+        if unexpected:
+            gaps.append({'scope': scope, 'problem': 'outcomes outside the exact inventory',
+                         'identities': sorted(unexpected)})
         for key, case in sorted(plan.items()):
             eligibility = case['eligibility']
             eligibility_fallback = {'ignored': 'ignored', 'outside-filter': 'filtered'}.get(eligibility, 'not-run')
-            baseline, candidate = (arm.get(key, eligibility_fallback) for arm in results)
-            if baseline != candidate or (eligibility == 'selected' and baseline not in {'pass','fail'}):
-                gaps.append({'scope': scope, 'identity': key, 'ordinary': baseline, 'ranked': candidate,
-                             'problem': 'missing selected result or mismatched outcome'})
-            elif eligibility != 'selected' and baseline in {'pass','fail'}:
-                gaps.append({'scope': scope, 'identity': key, 'ordinary': baseline, 'ranked': candidate,
+            observed = results.get(key, {})
+            status = observed.get('result', eligibility_fallback)
+            seconds = observed.get('elapsed_seconds')
+            if eligibility == 'selected' and status not in {'pass', 'fail'}:
+                gaps.append({'scope': scope, 'identity': key, 'result': status,
+                             'problem': 'selected test lacks an executed terminal result'})
+            elif eligibility != 'selected' and status in {'pass', 'fail'}:
+                gaps.append({'scope': scope, 'identity': key, 'result': status,
                              'problem': 'test executed outside its recorded selection'})
-            row = dict(case, **dict(zip(IDENTITY[:3], scope)), result=baseline, ranked_result=candidate)
+            row = dict(case, **dict(zip(IDENTITY[:3], scope)), result=status, elapsed_seconds=seconds)
             if key in fixed:
                 row['mandatory_reason'] = fixed[key]
             rows.append(row)
@@ -86,6 +99,9 @@ def summarize(data, input_digest):
             raise ValueError(f'duplicate exact test identity: {identity!r}')
         rows[identity] = entry
         score = entry['relevance']
+        seconds = entry.get('elapsed_seconds')
+        if seconds is not None and (type(seconds) not in (int, float) or not 0 <= seconds < float('inf')):
+            raise ValueError('observed test duration must be a finite nonnegative number')
         if score is not None:
             if type(score) is not int or not 0 <= score <= 100:
                 raise ValueError('relevance must be an ordinal integer from 0 to 100')
@@ -114,6 +130,8 @@ def summarize(data, input_digest):
     for threshold in cutoffs:
         removed = omit(threshold)
         by_group = Counter(k[:3] for k in removed)
+        removed_durations = [rows[k]['elapsed_seconds'] for k in removed
+                             if rows[k].get('elapsed_seconds') is not None]
         threshold_text = str(threshold.quantize(Decimal('0.01')))
         comparisons.append({
             'threshold': threshold_text,
@@ -128,8 +146,8 @@ def summarize(data, input_digest):
             'mandatory_retained_count': len(forced - removed),
             'observed_full_run_failures_hidden': as_rows(k for k in removed if rows[k]['result'] == 'fail'),
             'removed_with_unobserved_result_count': sum(rows[k]['result'] not in {'pass','fail'} for k in removed),
-            'observed_preview_measurement': next((value for value in data.get('measured_previews', [])
-                if Decimal(value['threshold']) == threshold and value['source_identity'] == data['source_identity']), None),
+            'modeled_removed_test_process_seconds': round(sum(removed_durations), 6),
+            'removed_without_duration_count': len(removed) - len(removed_durations),
         })
         previous, previous_threshold = removed, threshold_text
     return {
@@ -139,11 +157,13 @@ def summarize(data, input_digest):
         'full_comparator_complete': complete,
         'listed_count': len(rows),
         'selected_count': len(checked),
+        'selected_without_duration_count': sum(rows[k].get('elapsed_seconds') is None for k in checked),
         'eligibility_counts': dict(Counter(row['eligibility'] for row in rows.values())),
         'required_workflow_jobs': data['required_workflow_jobs'],
+        'observed_full_workflow': data.get('observed_full_workflow'),
         'coverage_gaps': data.get('coverage_gaps', []),
         'executed_workflow_omissions': [],
-        'notes': 'Advisory score comparison. A missing preview measurement cannot establish elapsed or runner savings.',
+        'notes': 'Advisory evaluation of one full run. Summed test process time models omitted work and does not measure workflow wall time or saved runner time.',
         'thresholds': comparisons,
     }
 
@@ -153,7 +173,7 @@ def main():
     cli.add_argument('full_evidence', type=Path)
     cli.add_argument('report', type=Path)
     cli.add_argument('--full-rank-inventory', type=Path,
-                     help='Write full per-case rows and observed outcomes from paired input')
+                     help='Write full per-case rows and observed outcomes from the single benchmark run')
     args = cli.parse_args()
     raw = args.full_evidence.read_bytes()
     observations = json.loads(raw)
