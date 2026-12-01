@@ -1,0 +1,56 @@
+[
+  {
+    "binary_id": "vectorcraft-engine",
+    "test_name": "tests::select_effects::shift_click_direct_selection_and_hover_on_a_drop_shadow_pass_through_it",
+    "path": "crates/engine/src/tests/select_effects.rs",
+    "relation": "changed-test"
+  },
+  {
+    "binary_id": "vectorcraft-tools",
+    "test_name": "select::tests::a_press_on_a_selected_shaper_source_moves_it_while_a_mask_is_edited",
+    "path": "crates/tools/src/select/tests.rs",
+    "relation": "changed-test"
+  },
+  {
+    "binary_id": "vectorcraft-tools",
+    "test_name": "select::tests::a_selected_shaper_source_moves_after_other_objects_and_behind_front_art",
+    "path": "crates/tools/src/select/tests.rs",
+    "relation": "changed-test"
+  },
+  {
+    "binary_id": "vectorcraft-tools",
+    "test_name": "select::tests::hidden_box_handles_take_no_press_while_anchors_are_selected",
+    "path": "crates/tools/src/select/tests.rs",
+    "relation": "changed-test"
+  },
+  {
+    "binary_id": "vectorcraft-tools",
+    "test_name": "select::tests::a_press_on_the_centre_point_moves_an_unfilled_shape",
+    "path": "crates/tools/src/select/tests.rs",
+    "relation": "changed-test"
+  },
+  {
+    "binary_id": "vectorcraft-tools",
+    "test_name": "select::tests::a_ruler_guide_under_the_centre_point_keeps_the_pointer",
+    "path": "crates/tools/src/select/tests.rs",
+    "relation": "changed-test"
+  },
+  {
+    "binary_id": "vectorcraft-tools",
+    "test_name": "select::tests::a_press_on_a_selected_member_of_a_group_moves_the_selected_members",
+    "path": "crates/tools/src/select/tests.rs",
+    "relation": "changed-test"
+  },
+  {
+    "binary_id": "vectorcraft-ui-egui",
+    "test_name": "canvas::artboards::tests::outline_has_white_artboards_on_a_white_canvas_with_line_edges",
+    "path": "crates/ui-egui/src/canvas/artboards/tests.rs",
+    "relation": "changed-test"
+  },
+  {
+    "binary_id": "vectorcraft-ui-egui",
+    "test_name": "dialogs::tests_import_pdf::confirming_a_desktop_pdf_import_queues_the_read_and_closes_the_dialog",
+    "path": "crates/ui-egui/src/dialogs/tests_import_pdf.rs",
+    "relation": "changed-test"
+  }
+]

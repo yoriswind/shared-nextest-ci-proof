@@ -1,0 +1,28 @@
+{
+  "pr": 10251,
+  "source": {
+    "base": "c99d4615d14bb84cb8d0ac7fc76cd5a066cf8b3c",
+    "merge": "582fa217275ac73db484b8846856e2a28e1e9936",
+    "tree": "c670c05d786d49e6e2b2acb6c48576d1e811172d"
+  },
+  "changed_paths": [
+    "crates/engine/src/tests/select_effects.rs",
+    "crates/tools/src/cursor.rs",
+    "crates/tools/src/cursors.toml",
+    "crates/tools/src/select.rs",
+    "crates/tools/src/select/tests.rs",
+    "crates/ui-egui/src/canvas/artboards.rs",
+    "crates/ui-egui/src/canvas/artboards/tests.rs",
+    "crates/ui-egui/src/cursors.rs",
+    "crates/ui-egui/src/dialogs/import_pdf.rs",
+    "crates/ui-egui/src/dialogs/tests_import_pdf.rs"
+  ],
+  "instrumentation": {
+    "patch": "C:\\Users\\Yoris\\Documents\\Codex\\2026-11-30\\vectorcraft-priority-20261130\\work\\vector-full-ci-ranker-evidence\\vector-10251-ci-plan-export.patch",
+    "sha256": "74ba1f967844a0030719695f88bd5e8cf20e3024b1c2ebf615397c77d4e37ab8",
+    "paths": [
+      "xtask/src/main.rs"
+    ]
+  },
+  "status": "EXACT_SOURCE_AND_ADAPTER_VERIFIED_RUN_UNDISPATCHED"
+}

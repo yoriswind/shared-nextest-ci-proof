@@ -1,0 +1,12 @@
+name: VectorCraft 10313 full CI benchmark
+on:
+  push:
+    branches: [proof/vector-10313-full-ci]
+permissions:
+  contents: read
+jobs:
+  full:
+    if: github.repository == 'yoriswind/shared-nextest-ci-proof'
+    uses: ./.github/workflows/vector-full-proof.yml
+    with:
+      case: '10313'

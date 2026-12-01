@@ -1,0 +1,62 @@
+--- a/xtask/src/main.rs
++++ b/xtask/src/main.rs
+@@ -24,6 +24,8 @@
+ 
+ use std::path::{Path, PathBuf};
+ use std::process::{Command, ExitCode, Stdio};
++
++const TARGETS: [&str; 3] = ["--lib", "--bins", "--tests"];
+ 
+ const USAGE: &str = "\
+ usage: cargo xtask <command>
+@@ -80,6 +82,7 @@
+         Some("pdf-deps") => pdf_deps::run(&root()),
+         Some("wasm") => cmd_wasm(),
+         Some("test") => cmd_test().and_then(|()| cmd_doctests()),
++        Some("ci") if rest.first() == Some(&"rank-proof-plan") => cmd_ci_rank_proof_plan(),
+         Some("ci") if rest.first() == Some(&"shard") => cmd_ci_shard(),
+         Some("ci") if rest.first() == Some(&"warm") => cmd_ci_warm(),
+         Some("ci") => cmd_ci(),
+@@ -272,7 +275,6 @@
+ /// A part runs its counted share, then its pinned tests, each with nextest's default thread count.
+ /// Every run finishes before the first error is returned.
+ fn test_packages(select: &[String], shown: &str, part: Option<shards::Part>) -> Result<(), String> {
+-    const TARGETS: [&str; 3] = ["--lib", "--bins", "--tests"];
+     if let Some(part) = part {
+         if !has_nextest() {
+             return Err(format!("cargo nextest run {shown}: a shard that runs part of a crate's tests needs cargo-nextest"));
+@@ -588,3 +590,34 @@
+     c.arg("test").args(select).args(["--lib", "--bins", "--tests", "--", "i18n::tests::untranslated_report", "--exact", "--nocapture"]);
+     run(c, &format!("cargo test {shown} --lib --bins --tests -- i18n::tests::untranslated_report --exact --nocapture"))
+ }
++
++/// Export the existing CI shard selection and commands for the isolated ranking comparison.
++fn cmd_ci_rank_proof_plan() -> Result<(), String> {
++    let checked = shards::check()?;
++    let rows: Vec<_> = checked
++        .into_iter()
++        .enumerate()
++        .map(|(offset, shard)| {
++            let index = offset + 1;
++            let shards::Shard::Tests(crates, part) = shard else {
++                return serde_json::json!({ "shard": index, "checks": true });
++            };
++            let select = shards::select(&crates);
++            let runs = part.map_or_else(|| vec![Vec::new()], |part| part.runs());
++            let first = part.is_none_or(|part| part.is_first());
++            let docs = if first { shards::select(&shards::with_doctests(&crates)) } else { Vec::new() };
++            let i18n = first && crates.iter().any(|member| member.name == "vectorcraft-ui-egui");
++            serde_json::json!({
++                "shard": index,
++                "archive_graph": if part.is_some() { 1 } else { index },
++                "package_args": select,
++                "target_args": TARGETS,
++                "nextest_runs": runs,
++                "doctest_package_args": docs,
++                "i18n_report": i18n,
++            })
++        })
++        .collect();
++    println!("{}", serde_json::json!({ "version": 1, "shards": rows }));
++    Ok(())
++}

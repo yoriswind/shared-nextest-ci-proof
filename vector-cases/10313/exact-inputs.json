@@ -1,0 +1,20 @@
+{
+  "pr": 10313,
+  "source": {
+    "base": "f4f42de9d8091f7d6dad1ed619183fa8097ada79",
+    "merge": "cf2d168d49e50f92ff03fd9b89e51de247c67219",
+    "tree": "a92e1fc81d4dfff272966d49d2e826fc2787686f"
+  },
+  "changed_paths": [
+    "crates/pdf/src/import/device.rs",
+    "crates/pdf/src/tests/import_fidelity.rs"
+  ],
+  "instrumentation": {
+    "patch": "C:\\Users\\Yoris\\Documents\\Codex\\2026-11-30\\vectorcraft-priority-20261130\\work\\vector-full-ci-ranker-evidence\\vector-10313-ci-plan-export.patch",
+    "sha256": "bcb550628a775d6a1c2ba256c8827edc0d593b6bdafb50203f14c3307ce0aae0",
+    "paths": [
+      "xtask/src/main.rs"
+    ]
+  },
+  "status": "EXACT_SOURCE_AND_ADAPTER_VERIFIED_RUN_UNDISPATCHED"
+}

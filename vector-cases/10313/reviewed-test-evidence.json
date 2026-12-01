@@ -1,0 +1,8 @@
+[
+  {
+    "binary_id": "vectorcraft-pdf",
+    "test_name": "tests::import_fidelity::inline_images_with_the_same_dictionary_keep_their_own_pixels",
+    "path": "crates/pdf/src/tests/import_fidelity.rs",
+    "relation": "changed-test"
+  }
+]
