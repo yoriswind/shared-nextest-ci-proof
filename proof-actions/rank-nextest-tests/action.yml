@@ -1,24 +1,24 @@
 name: Rank Nextest tests
 description: Prepare advisory priorities for the tests in an already-selected invocation.
 inputs:
+  affected-plan:
+    description: Canonical affected-check plan for the tested merge and existing gate.
+    required: true
   inventory:
-    description: Nextest JSON list for the exact shard, profile, archive and filter being run.
+    description: Nextest JSON list for the exact shard, archive, profile and filter to run.
     required: true
-  cargo-metadata:
-    description: Cargo metadata JSON for the tested source workspace.
-    required: true
-  changed-files:
-    description: File containing NUL-delimited paths from the tested pull request merge diff.
-    required: true
-  evidence:
-    description: Optional JSON array of checked links from changed paths to exact test identities.
+  ranker-executable:
+    description: Optional Rust ranker built from the same action revision by the current run's producer.
     default: ''
+  priority-cap:
+    description: Maximum generated priority, below any fixed cohort that must run first. Zero keeps ordinary order.
+    required: true
 outputs:
   plan:
-    description: Advisory JSON plan, or empty when the inputs were unavailable.
+    description: Advisory JSON plan or empty when inputs could not be validated.
     value: ${{ steps.rank.outputs.plan }}
   tool-config:
-    description: Priority-only Nextest tool config path, or empty for normal order.
+    description: Priority-only Nextest tool config or empty for ordinary order.
     value: ${{ steps.rank.outputs.tool-config }}
 runs:
   using: composite
@@ -26,27 +26,34 @@ runs:
     - id: rank
       shell: bash
       env:
+        AFFECTED_PLAN: ${{ inputs.affected-plan }}
         INVENTORY: ${{ inputs.inventory }}
-        CARGO_METADATA: ${{ inputs.cargo-metadata }}
-        CHANGED_FILES: ${{ inputs.changed-files }}
-        EVIDENCE: ${{ inputs.evidence }}
+        RANKER: ${{ inputs.ranker-executable }}
+        PRIORITY_CAP: ${{ inputs.priority-cap }}
       run: |
         set -euo pipefail
-        if ! output=$(mktemp -d "$RUNNER_TEMP/rank-nextest.XXXXXXXX"); then
-          printf '::notice::Test ranking output unavailable; using ordinary Nextest order\n'
+        ordinary() { printf '::notice::Test ranking unavailable; using ordinary Nextest order\n'; }
+        if ! tmp=$(mktemp -d "$RUNNER_TEMP/rank-nextest.XXXXXXXX") ||
+           ! merge=$(git rev-parse --verify HEAD) ||
+           ! base=$(git rev-parse --verify HEAD^1) ||
+           ! tree=$(git rev-parse --verify 'HEAD^{tree}'); then
+          ordinary
           exit 0
         fi
-        args=(--inventory "$INVENTORY" --cargo-metadata "$CARGO_METADATA" --changed-files "$CHANGED_FILES" --output-dir "$output")
-        if [[ -n "$EVIDENCE" ]]; then
-          args+=(--evidence "$EVIDENCE")
+        if [[ -z "$RANKER" ]]; then
+          target="$RUNNER_TEMP/craft-rank-target"
+          if ! cargo build --quiet --locked --manifest-path "$GITHUB_ACTION_PATH/Cargo.toml" --target-dir "$target"; then
+            ordinary
+            exit 0
+          fi
+          RANKER="$target/debug/rank-nextest-tests"
+          if [[ "$RUNNER_OS" == Windows ]]; then RANKER="$RANKER.exe"; fi
         fi
-        if ! python3 "$GITHUB_ACTION_PATH/rank_nextest_tests.py" "${args[@]}"; then
-          printf '::notice::Test ranking unavailable; using ordinary Nextest order\n'
+        if ! "$RANKER" "$AFFECTED_PLAN" "$INVENTORY" "$merge" "$base" "$tree" "$PRIORITY_CAP" "$tmp/output"; then
+          ordinary
           exit 0
         fi
-        if [[ -f "$output/plan.json" ]]; then
-          printf 'plan=%s\n' "$output/plan.json" >> "$GITHUB_OUTPUT"
-        fi
-        if [[ -f "$output/priority.toml" ]]; then
-          printf 'tool-config=%s\n' "$output/priority.toml" >> "$GITHUB_OUTPUT"
+        printf 'plan=%s\n' "$tmp/output/plan.json" >> "$GITHUB_OUTPUT"
+        if [[ -f "$tmp/output/priority.toml" ]]; then
+          printf 'tool-config=%s\n' "$tmp/output/priority.toml" >> "$GITHUB_OUTPUT"
         fi

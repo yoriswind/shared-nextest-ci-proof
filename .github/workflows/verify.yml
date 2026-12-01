@@ -1,7 +1,7 @@
-name: Shared Nextest ranking proof
+name: Rust Nextest ranking proof
 on:
   push:
-    branches: [main]
+    branches: [proof/rust-ranking]
 permissions:
   contents: read
 jobs:
@@ -32,10 +32,17 @@ jobs:
       - name: Compare exact archives and report advisory omissions
         env:
           CALLER: ${{ matrix.caller }}
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rust-ranker-target
         shell: bash
         run: |
+          set -euo pipefail
           rustc --version
           cargo nextest --version
+          python3 proof.py --verify-source
+          cargo fmt --check --manifest-path proof-actions/rank-nextest-tests/Cargo.toml
+          cargo test --locked --manifest-path proof-actions/rank-nextest-tests/Cargo.toml
+          cargo build --locked --manifest-path proof-actions/rank-nextest-tests/Cargo.toml
+          export RANKER_PATH="$CARGO_TARGET_DIR/debug/rank-nextest-tests"
           python3 proof.py "$CALLER" "$RUNNER_TEMP/proof-result"
       - name: Preserve proof logs and identity records
         if: ${{ !cancelled() }}

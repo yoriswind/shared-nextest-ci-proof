@@ -3,6 +3,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
-RANKER = HERE / 'proof-actions/rank-nextest-tests/rank_nextest_tests.py'
+RANKER_HEAD = '09b0b7adb2bbf2e529f9d5cc19b479b21e265e18'
 FAILURE = ('ui', 'tests::z_related_pressure_contract')
 NEW = ('ui', 'tests::z_new_pressure_range_passes')
 FIXED = ('ui', 'tests::m_fixed_input_safety')
@@ -21,8 +22,13 @@ ORDINARY = ('ui', 'tests::a_ordinary_panel_layout')
 IGNORED = ('control', 'tests::z_ignored_control')
 STATUS = re.compile(r'^\s*(PASS|FAIL|SKIP)\s+\[[^]]*\]\s+(?:\([^)]*\)\s+)?(\S+)\s+(\S+)')
 PINNED_BYTES = {
-    'proof-actions/rank-nextest-tests/action.yml': '0ee70ac44dba3385996652d446a499d6c99b3c9efb079bd2be20e7bec3fcd878',
-    'proof-actions/rank-nextest-tests/rank_nextest_tests.py': '582a78362e46f752f028a2171d94a377037baf2fe9208841efaf8137f6d2fd25',
+    'proof-actions/rank-nextest-tests/Cargo.lock': '16862939ccc5bf01808785f78796a55091260a81f4e87b4be672a143ef0f9c12',
+    'proof-actions/rank-nextest-tests/Cargo.toml': 'b6700443ab0d05443786800b8677b28b0913c2cecdb639456f8d04c66e693662',
+    'proof-actions/rank-nextest-tests/README.md': '221e791a48b9d006cd32dac43c1c47be123de3a1d3fe316a27c9231763978051',
+    'proof-actions/rank-nextest-tests/action.yml': '3aa226d2d1fdfdcadde03b13fce77a0cabba8a8937834d06abbd5307f4e698a3',
+    'proof-actions/rank-nextest-tests/src/lib.rs': 'b714fe4675add35444b6c3f27496ae1b11ba2f3e15c8505c380a4a53cb162c31',
+    'proof-actions/rank-nextest-tests/src/main.rs': 'e4eb8521e65202be252aecb8a68c96eac8c03e16b08b5e4221fe07eb58873258',
+    'proof-actions/rank-nextest-tests/tests/ranking.rs': '7dda2e34d261542c56c1888ad3efe7a3e55524b6e2e6cc0a5751f5386c23d10a',
     'proof-actions/select-platforms/select_platforms.py': 'bea1be671e440b133ca70d99020fbe3156f558f2487641eb069642eb0a56022e',
 }
 
@@ -79,6 +85,28 @@ def stock_cases(listing):
 
 def exact_filter(identities):
     return '(' + ' | '.join(f'(binary_id(={binary}) & test(={test}))' for binary, test in sorted(identities)) + ')'
+
+
+def affected_plan(metadata_path, source, changed, evidence):
+    # Fixture adapter for the already-existing selector. The Rust ranker only reads its facts.
+    spec = importlib.util.spec_from_file_location('fixture_selector', HERE / 'proof-actions/select-platforms/select_platforms.py')
+    selector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(selector)
+    metadata = json.loads(metadata_path.read_bytes())
+    workspace = selector.Workspace(Path(metadata['workspace_root']), metadata)
+    members = set(metadata['workspace_members'])
+    ids = {p['name']: p['id'] for p in metadata['packages'] if p['id'] in members}
+    roots = []
+    for path in changed:
+        for reader in sorted(workspace.readers(path)):
+            roots.append({'package_id': ids[reader], 'path': path, 'relation': 'declared-input'})
+        owner = workspace.owner(path)
+        if owner is not None:
+            roots.append({'package_id': ids[owner], 'path': path, 'relation': 'changed-member'})
+    return {'version': 1, 'source': source, 'changed_paths': changed,
+            'roots': roots, 'dependents': {ids[name]: sorted(ids[p] for p in children)
+                                         for name, children in workspace.dependents.items()},
+            'evidence': evidence}
 
 
 def filters_for(caller, listing):
@@ -163,9 +191,8 @@ def advisory_shadow(root, groups, actual):
 
 def main(caller, output):
     output.mkdir(parents=True)
-    for path, expected in PINNED_BYTES.items():
-        assert digest(HERE / path) == expected, path
-    print('Shared ranker 330388eee063aa3249f4a66325d1fc7f98f8b8c2')
+    verify_source()
+    ranker = os.environ['RANKER_PATH']
     os.environ.update(GIT_AUTHOR_DATE='2026-11-30T00:00:00Z', GIT_COMMITTER_DATE='2026-11-30T00:00:00Z')
     root = output.parent / 'tested-workspace'
     revision, paths = proposed_merge(root)
@@ -185,9 +212,10 @@ def main(caller, output):
     metadata = extract / 'target/nextest/cargo-metadata.json'
     assert metadata.is_file()
     filters = filters_for(caller, full_list)
-    evidence = output / 'evidence.json'
-    write(evidence, [{'binary_id': 'ui', 'test_name': NEW[1], 'path': 'ui/src/lib.rs', 'relation': 'changed-test'},
-                     {'binary_id': 'ui', 'test_name': FAILURE[1], 'path': 'brush/src/lib.rs', 'relation': 'behavior-contract'}])
+    evidence = [{'binary_id': 'ui', 'test_name': NEW[1], 'path': 'ui/src/lib.rs', 'relation': 'changed-test'},
+                {'binary_id': 'ui', 'test_name': FAILURE[1], 'path': 'brush/src/lib.rs', 'relation': 'behavior-contract'}]
+    facts = output / 'affected-plan.json'
+    write(facts, affected_plan(metadata, revision, [p for p in paths.decode().split('\0') if p], evidence))
     groups, extra_args, plans = [], [], []
     for number, shard_filter in enumerate(filters, 1):
         args = ['-E', shard_filter]
@@ -195,9 +223,13 @@ def main(caller, output):
         listing.write_bytes(command(root, *list_base, *args))
         groups.append(stock_cases(json.loads(listing.read_bytes())))
         ranked = output / f'rank-{number}'
-        ranked.mkdir()
-        command(root, sys.executable, str(RANKER), '--inventory', str(listing), '--cargo-metadata', str(metadata),
-                '--changed-files', str(changed), '--evidence', str(evidence), '--output-dir', str(ranked))
+        checked = [ranker, str(facts), str(listing), revision['merge'], revision['base'], revision['tree'], '30']
+        if number == 1:
+            stale = output / 'stale-rank'
+            bad = subprocess.run([*checked[:3], 'a' * 40, *checked[4:], str(stale)], cwd=root,
+                                 capture_output=True, text=True, timeout=20)
+            assert bad.returncode != 0 and 'different tested' in bad.stderr and not stale.exists()
+        command(root, *checked, str(ranked))
         config = ranked / 'priority.toml'
         overlay = ['--tool-config-file', f'craft-rank:{config}'] if config.exists() else []
         after = json.loads(command(root, *list_base, *args, *overlay))
@@ -244,11 +276,21 @@ def main(caller, output):
     assert observed[IGNORED] == 'SKIP'
     shadow = advisory_shadow(root, groups, observed)
     assert digest(archive) == archive_hash
-    receipt = {'caller': caller, 'tested': revision, 'archive_sha256': archive_hash, 'one_build_seconds': build_seconds,
+    receipt = {'caller': caller, 'ranker_revision': RANKER_HEAD, 'ranker_binary_sha256': digest(Path(ranker)),
+               'stale_plan_rejected': True, 'tested': revision, 'archive_sha256': archive_hash, 'one_build_seconds': build_seconds,
                'results': results, 'advisory_shadow': shadow, 'scope': 'Original small fixture, Linux. Passing controls use the same archive with only the deliberate failing case excluded.'}
     write(output / 'PROOF.json', receipt)
     print(json.dumps(receipt, indent=2))
 
 
+def verify_source():
+    for path, expected in PINNED_BYTES.items():
+        assert digest(HERE / path) == expected, path
+    print(f'Shared Rust ranker {RANKER_HEAD}')
+
+
 if __name__ == '__main__':
-    main(sys.argv[1], Path(sys.argv[2]))
+    if sys.argv[1:] == ['--verify-source']:
+        verify_source()
+    else:
+        main(sys.argv[1], Path(sys.argv[2]))
