@@ -1,0 +1,39 @@
+name: PhotoCraft Agent Link Windows comparison
+
+on:
+  push:
+    branches: ['proof/photo-agent-link-17983-windows-20261202']
+
+permissions:
+  contents: read
+
+jobs:
+  photo_windows:
+    if: github.repository == 'yoriswind/shared-nextest-ci-proof' && github.ref == 'refs/heads/proof/photo-agent-link-17983-windows-20261202'
+    name: PhotoCraft ${{ matrix.case }} plus 17983
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: '18905'
+            app_head: '995539cde91d6f47ea1731e5a6f1d46e72276a63'
+            product_tree: '3178f303bc93a8e0434ae4c717e439197d5b095f'
+            historical_merge: 'c830d8207a96c2e4d1cc3ebf035abddbb37f3552'
+            historical_job: '143191288259'
+          - case: '18885'
+            app_head: '34393aa728edf00ea32c9374733ea6f245519be0'
+            product_tree: '888cf71b4b59ccad1bd85f7a3a4363e2f73060c6'
+            historical_merge: 'c2a2461c7b0eae4b72d23a3cd7672cce05e8fc6a'
+            historical_job: '143141057486'
+          - case: '18892'
+            app_head: '35f41cefe844d55b1898f09222439fa29023ae4e'
+            product_tree: '209f7071c036e912407a1ee71b134699cef11a7d'
+            historical_merge: '416606a1f8ea5e42f02b6f9e80d33fb6d8fbee9a'
+            historical_job: '143161904795'
+    uses: ./.github/workflows/photo-agent-link-windows-arm.yml
+    with:
+      case: ${{ matrix.case }}
+      app_head: ${{ matrix.app_head }}
+      product_tree: ${{ matrix.product_tree }}
+      historical_merge: ${{ matrix.historical_merge }}
+      historical_job: ${{ matrix.historical_job }}

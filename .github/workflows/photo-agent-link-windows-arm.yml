@@ -1,0 +1,273 @@
+name: PhotoCraft Agent Link Windows shard 6/6
+
+# Render once per exact arm. The proof file is the only difference from the bound product tree.
+on:
+  workflow_call:
+    inputs:
+      case:
+        type: string
+        required: true
+      app_head:
+        type: string
+        required: true
+      product_tree:
+        type: string
+        required: true
+      historical_merge:
+        type: string
+        required: true
+      historical_job:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  PROOF_CASE: '${{ inputs.case }}'
+  PROOF_PRODUCT_TREE: '${{ inputs.product_tree }}'
+  PROOF_WORKFLOW_PATH: .github/workflows/quick-selection-10540-validation.yml
+  PHOTO_SOURCE_HEAD: ${{ inputs.app_head }}
+  HISTORICAL_MERGE: '${{ inputs.historical_merge }}'
+  HISTORICAL_JOB: '${{ inputs.historical_job }}'
+  GATE_SHARDS: '6'
+  NEXTEST_ARCHIVE_NAME: nextest-archive.tar.zst
+
+jobs:
+  build:
+    if: github.repository == 'yoriswind/shared-nextest-ci-proof' && github.ref == 'refs/heads/proof/photo-agent-link-17983-windows-20261202' && github.ref_name != github.event.repository.default_branch
+    name: Build Windows shard archives
+    runs-on: windows-latest
+    timeout-minutes: 100
+    outputs:
+      archive_sha256: ${{ steps.seal.outputs.sha256 }}
+    steps:
+      - &harden
+        name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c
+        with:
+          egress-policy: audit
+          allowed-endpoints: >-
+            *.amazontrust.com:80
+            *.blob.core.windows.net:443
+            esm.ubuntu.com:443
+            motd.ubuntu.com:443
+            *.crates.io:443
+            *.github.com:443
+            *.githubusercontent.com:443
+            *.microsoft.com:443
+            *.rust-lang.org:443
+            *.ubuntu.com:80
+            *.ubuntu.com:443
+            api.github.com:443
+            archive.ubuntu.com:80
+            archive.ubuntu.com:443
+            azure.archive.ubuntu.com:80
+            azure.archive.ubuntu.com:443
+            crates.io:443
+            ftp.tu-chemnitz.de:443
+            github.com:443
+            index.crates.io:443
+            *.dotsrc.org:443
+            *.kernel.org:443
+            mirrors.dotsrc.org:443
+            mirrors.edge.kernel.org:443
+            objects.githubusercontent.com:443
+            packages.microsoft.com:443
+            release-assets.githubusercontent.com:443
+            security.ubuntu.com:80
+            security.ubuntu.com:443
+            static.crates.io:443
+            static.rust-lang.org:443
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: yoriswind/photocraft
+          ref: ${{ inputs.app_head }}
+          persist-credentials: false
+      - &verify
+        name: Verify exact artifact-free product tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PHOTO_SOURCE_HEAD"
+          [[ "$HISTORICAL_MERGE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$HISTORICAL_JOB" =~ ^[0-9]+$ ]]
+          [[ "$PROOF_PRODUCT_TREE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$PROOF_WORKFLOW_PATH" = .github/workflows/*.yml ]]
+          git ls-files --error-unmatch -- "$PROOF_WORKFLOW_PATH" >/dev/null
+          index_dir=$(mktemp -d)
+          trap 'rm -f "$index_dir/index"; rmdir "$index_dir"' EXIT
+          export GIT_INDEX_FILE="$(cygpath -wa "$index_dir/index")"
+          git read-tree HEAD
+          git update-index --force-remove -- "$PROOF_WORKFLOW_PATH"
+          tree=$(git write-tree)
+          test "$tree" = "$PROOF_PRODUCT_TREE"
+          printf 'Case %s, historical merge %s and job %s, product tree %s, proof head %s\n' \
+            "$PROOF_CASE" "$HISTORICAL_MERGE" "$HISTORICAL_JOB" "$tree" "$PHOTO_SOURCE_HEAD"
+      - name: Setup
+        uses: storytold/craft-common-actions/actions/gate-setup@b2726eb1defb6eccdfad920cc6988e1e3ec1c3c9
+        with:
+          craft-fonts-ref: cc9269cd8d8258785dac603fba3122e5d2556795
+          targets: ''
+          tools: cargo-nextest@0.9.150
+          dev-debug: '0'
+          cache-version: v2
+          cache-job: gate
+          rust-cache: 'false'
+          cache-save: 'false'
+          sccache: 'false'
+          writes: 'false'
+          caller-setup: 'false'
+          env: &windows_env |
+            CARGO_TERM_COLOR=always
+            RUST_BACKTRACE=1
+            PHOTOCRAFT_FULL_SWEEP=0
+            PHOTOCRAFT_NO_PRINT=1
+            LPDEST=photocraft-no-such-printer
+            CARGO_TARGET_DIR=D:\t
+            CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld
+            CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=-Clink-arg=/OPT:NOICF -Clink-arg=/DEBUG:NONE
+            PHOTOCRAFT_CI_EXCLUDE=photocraft-web photocraft-web-boot photocraft-gpu photocraft-algo photocraft-color photocraft-compose photocraft-doc photocraft-geom photocraft-ops photocraft-paint photocraft-raw photocraft-vector
+      - name: Build the original six archives
+        shell: bash
+        env:
+          NEXTEST_ARCHIVE_DIR: ${{ runner.temp }}/gate-archives
+        run: |
+          set -euo pipefail
+          rustc -vV
+          cargo nextest --version
+          cargo xtask-gate archive
+          git diff --exit-code -- Cargo.lock
+      - name: Bind shard 6 archive
+        id: seal
+        shell: bash
+        env:
+          FILE: ${{ runner.temp }}/gate-archives/6/nextest-archive.tar.zst
+        run: |
+          set -euo pipefail
+          test -s "$FILE"
+          sha256sum "$FILE"
+          sum=$(sha256sum "$FILE")
+          printf 'sha256=%s\n' "${sum%% *}" >> "$GITHUB_OUTPUT"
+      - name: Upload only shard 6 archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gate-archive-windows-latest-6-${{ inputs.case }}
+          path: ${{ runner.temp }}/gate-archives/6/nextest-archive.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  shard:
+    name: Windows test 6/6
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 100
+    steps:
+      - *harden
+      - *checkout
+      - *verify
+      - name: Setup
+        uses: storytold/craft-common-actions/actions/gate-setup@b2726eb1defb6eccdfad920cc6988e1e3ec1c3c9
+        with:
+          craft-fonts-ref: cc9269cd8d8258785dac603fba3122e5d2556795
+          targets: ''
+          tools: cargo-nextest@0.9.150
+          dev-debug: '0'
+          cache-version: v2
+          cache-job: gate
+          rust-cache: 'false'
+          cache-save: 'false'
+          sccache: 'false'
+          writes: 'false'
+          caller-setup: 'false'
+          env: *windows_env
+      - name: Download shard 6 archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: gate-archive-windows-latest-6-${{ inputs.case }}
+          path: ${{ runner.temp }}/gate-archive
+      - name: Run original Windows shard and record Agent Link cases
+        shell: bash
+        env:
+          GATE_SHARD: '6'
+          GATE_SHARD_MEMBERS: ''
+          NEXTEST_PARTITION: hash:6/6
+          NEXTEST_ARCHIVE_FILE: ${{ runner.temp }}/gate-archive/nextest-archive.tar.zst
+          ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}
+          PROOF_RECEIPT_DIR: ${{ runner.temp }}/agent-link-proof
+        run: |
+          set -euo pipefail
+          sum=$(sha256sum "$NEXTEST_ARCHIVE_FILE")
+          test "${sum%% *}" = "$ARCHIVE_SHA256"
+          rustc -vV
+          cargo nextest --version
+          mkdir -p "$PROOF_RECEIPT_DIR"
+          set +e
+          bash scripts/ci-test-shard.sh 2>&1 | tee "$PROOF_RECEIPT_DIR/shard.log"
+          pipeline_status=("${PIPESTATUS[@]}")
+          set -e
+          test "${pipeline_status[1]}" -eq 0
+          python - "${pipeline_status[0]}" <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          prefix = "prefs::prefs_ui::agents_tests::"
+          names = (
+              "preferences_start_and_stop_the_agent_link_and_the_policy_follows",
+              "with_the_flag_the_launcher_switch_alone_turns_the_agent_link_on_and_off",
+              "without_the_flag_the_launcher_switch_means_nothing",
+          )
+          expected = {prefix + name: [] for name in names}
+          directory = Path(os.environ["PROOF_RECEIPT_DIR"])
+          log = (directory / "shard.log").read_text(encoding="utf-8", errors="replace")
+          ansi = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+          result = re.compile(
+              r"^\s*(PASS|FAIL|TIMEOUT|FLAKY|LEAK)\s*\[\s*([0-9.]+)s\]\s*"
+              r"\(\s*(\d+)\s*/\s*(\d+)\s*\)\s+photocraft-ui-egui\s+(\S+)\s*$"
+          )
+          for line in ansi.sub("", log).splitlines():
+              match = result.fullmatch(line)
+              if match and match[5] in expected:
+                  record = {
+                      "outcome": match[1],
+                      "seconds": float(match[2]),
+                      "ordinal": int(match[3]),
+                      "shard_test_count": int(match[4]),
+                  }
+                  # Nextest repeats failed progress lines verbatim in its recap.
+                  if record not in expected[match[5]]:
+                      expected[match[5]].append(record)
+          missing = [case for case, records in expected.items() if len(records) != 1]
+          receipt = {
+              "case": os.environ["PROOF_CASE"],
+              "historical_merge": os.environ["HISTORICAL_MERGE"],
+              "historical_job": int(os.environ["HISTORICAL_JOB"]),
+              "proof_head": os.environ["PHOTO_SOURCE_HEAD"],
+              "launcher_sha": os.environ["GITHUB_SHA"],
+              "product_tree": os.environ["PROOF_PRODUCT_TREE"],
+              "archive_sha256": os.environ["ARCHIVE_SHA256"],
+              "shard": "6/6",
+              "shard_exit": int(sys.argv[1]),
+              "agent_link": expected,
+              "missing_or_repeated": missing,
+          }
+          (directory / "summary.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(receipt, indent=2))
+          if missing:
+              raise SystemExit("The original shard did not report one terminal result for each Agent Link test")
+          PY
+          git diff --exit-code -- Cargo.lock
+          exit "${pipeline_status[0]}"
+      - name: Upload shard log and exact Agent Link outcomes
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: agent-link-shard-6-evidence-${{ inputs.case }}
+          path: ${{ runner.temp }}/agent-link-proof
+          if-no-files-found: ignore
+          retention-days: 7
